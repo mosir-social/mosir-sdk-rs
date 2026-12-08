@@ -5,12 +5,21 @@ description = "Generate GraphQL operations, installing cynic-cli if needed"
 run = '''
 command -v cynic >/dev/null 2>&1 || cargo install --locked cynic-cli
 mkdir -p src/generated
+operations="$(cynic querygen --schema public.graphqls --query public.operations.graphql)" || exit
 {
   echo 'mod schema {'
   echo '    cynic::use_schema!("public.graphqls");'
   echo '}'
   echo
-  cynic querygen --schema public.graphqls --query public.operations.graphql
+  # Omit unset search limits so the GraphQL defaults apply.
+  printf '%s\n' "$operations" | awk '
+    /^pub struct Search(Posts|Profiles)Variables</ { search = 1 }
+    /^}/ { search = 0 }
+    search && /pub limit: Option<i32>,/ {
+      print "    #[cynic(skip_serializing_if = \"Option::is_none\")]"
+    }
+    { print }
+  '
 } > src/generated/operations.rs
 cargo fmt -- src/generated/operations.rs
 '''
